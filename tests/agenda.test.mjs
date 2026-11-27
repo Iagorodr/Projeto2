@@ -45,7 +45,27 @@ eq("horas previstas", exp.whole, 4);
   eq("sem mudança nada", r2.count, 0);
   const r3 = U.pinTeamChanges(r.next, [cl], before, after, "2026-11-01", "2026-11-05");
   eq("idempotente", r3.count, 0);
-  console.log(ok, "ok", bad, "falhas");
+  const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// Cliente indisponível (greve) de 10 a 12/11: sai da agenda, não gera "sem registo", fora do período volta, visita avulsa refaz
+{
+  const cl = { id: 95, name: "Greve", days: [2, 3, 4], duration: 120, hoursMode: "individual", frequency: "weekly" };
+  const st = [{ id: 1, name: "Ana", status: "ativo", accountType: "fixo" }];
+  const asg = { "1-2": [95], "1-3": [95], "1-4": [95] };
+  const closure = { id: "cl1", kind: "closure", clientId: 95, from: "2026-11-10", to: "2026-11-11", reason: "strike" };
+  const ids = (iso, cv) => U.dayScheduledClients([cl], asg, 1, new Date(iso + "T00:00:00"), cv).map((c) => c.id);
+  eq("greve: dia 10 sem cliente", ids("2026-11-10", [closure]), []);
+  eq("greve: dia 11 sem cliente", ids("2026-11-11", [closure]), []);
+  eq("greve: dia 12 volta", ids("2026-11-12", [closure]), [95]);
+  eq("greve: dia 10 aparece como indisponível", U.closedClientsOn(asg, [closure], 1, "2026-11-10", [cl]).map((x) => x.clientId), [95]);
+  eq("greve: dia 12 não aparece como indisponível", U.closedClientsOn(asg, [closure], 1, "2026-11-12", [cl]).length, 0);
+  const redo = { id: "v1", kind: "visit", clientId: 95, from: "2026-11-13", to: "2026-11-13", toStaffId: 1, fromStaffId: null };
+  eq("greve: visita avulsa refaz noutro dia", ids("2026-11-13", [closure, redo]), [95]);
+  const chunks = [{ start: new Date(2026, 10, 9), end: new Date(2026, 10, 15) }];
+  const miss = (cv) => U.periodMissingDays([cl], asg, 1, { entries: [] }, chunks, new Date(2026, 10, 14), st[0], [], cv).map((d) => isoOf(d));
+  eq("greve: sem greve faltam 10, 11 e 12", miss([]).length, 3);
+  eq("greve: com greve só falta o 12", miss([closure]).length, 1);
+}
+console.log(ok, "ok", bad, "falhas");
 }
 
 {

@@ -17,6 +17,7 @@ import {
 import { T, DAY_LABELS_1_7_BY_LANG } from "../../models/i18n.js";
 import { Field, ViewField } from "../shared/Layout.jsx";
 import { DateField, DurationField } from "../shared/FormInputs.jsx";
+import ClosureSection from "./ClosureSection.jsx";
 import CityField from "../shared/CityField.jsx";
 import { resolveCity } from "../../models/cities.js";
 import {
@@ -169,7 +170,7 @@ function FeedbackHistory({ t, items }) {
 function ClientesScreen({
   lang, setLang, clients, setClients, onDeleteClient, contractors = [],
   staff = [], assignments = {}, horasData = {}, setHorasData, cutoffDay = 25, closedPeriods = [], contractAlertDays = 30,
-  onNavigate, sentItems = [], navIntent = null, covers = [], absences = [],
+  onNavigate, sentItems = [], navIntent = null, covers = [], absences = [], setCovers,
 }) {
   const t = T[lang].clientes;
   const c0 = T[lang].common;
@@ -758,6 +759,10 @@ function ClientesScreen({
                   <ViewField label={t.fHoursMonth}>{openClient.hoursMonth ? fmtHoursScreen(openClient.hoursMonth) : "—"}</ViewField>
                   <ViewField label={t.fHoursMode}>{openClient.hoursMode === "individual" ? t.hoursModeIndividual : t.hoursModeSplit}</ViewField>
                 </div>
+              </ProfileSection>
+
+              <ProfileSection title={t.closureTitle}>
+                <ClosureSection client={openClient} covers={covers} setCovers={setCovers} t={t} />
               </ProfileSection>
 
               <ProfileSection title={t.documentsTitle} aside={<span style={{ fontSize: 12, fontWeight: 600, color: COLORS.ink3 }}>{t.b1DocsCount(docsFilled, t.docSlots.length)}</span>}>

@@ -8,7 +8,7 @@ import {
   clientById, entryClientName, pad2, fmtHoursScreen, fmtMinutes, dateStrInPeriod, dayIsCovered,
   startOfISOWeek, addDays, isoDateStr, recomputeSharedHours, entryRate, visitDateOf, isHorasFrozenOn, getOpenPeriod, getNextPeriod, getCutoffPeriod,
   weekBlocksOfPayPeriod, migrateLockedWeeksToBlocks,
-  calPeriodDays, calPeriodLabel, dayScheduledClients, isStaffActive, postponeEligible, postponeStaffIds, postponesInPeriod, postponeFor, getCutoffPeriod as getCutoffPeriodPP, isPostponeCover, addDays as addDaysPP,
+  calPeriodDays, calPeriodLabel, dayScheduledClients, isStaffActive, postponeEligible, postponeStaffIds, postponesInPeriod, postponeFor, getCutoffPeriod as getCutoffPeriodPP, isPostponeCover, closedClientsOn, addDays as addDaysPP,
   parseHoursInput, staffTotalPay, fmtEuro, expensesOf,
   staffStartedOn, knownClientsOn, absenceOn, clientDurationOn, findByName, expectedShare, suggestSameVisit, linkSameVisit,
 } from "../../models/utils.js";
@@ -566,8 +566,15 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
     const cl = clients.find((c) => c.id === cv.clientId);
     return { id: `postponed-${cv.id}`, clientId: cv.clientId, name: cl ? cl.name : "—", subtitle: "", checked: false, dimmed: true, dimmedNote: pp.cardNote, readOnly: true };
   });
+  // Cliente indisponível (greve, férias do cliente…): cartão esbatido com o motivo; não conta nem se marca.
+  const closedCards = (isStaffActive(me, selectedDate) && staffStartedOn(me, selectedDate) ? closedClientsOn(assignments, covers, staffId, selectedKey, clients) : [])
+    .filter((x) => !entriesForDay.some((e) => e.clientId === x.clientId))
+    .map((x) => {
+      const cl = clients.find((c) => c.id === x.clientId);
+      return { id: `closed-${x.closure.id}-${x.clientId}`, clientId: x.clientId, name: cl ? cl.name : "—", subtitle: "", checked: false, dimmed: true, dimmedNote: t.closureCardNote(x.closure.reason, x.closure.note), readOnly: true };
+    });
   const dayCards = [...scheduledCards, ...adHocCards];
-  const shownCards = [...dayCards, ...postponedCards]; // os adiados aparecem esbatidos mas não contam
+  const shownCards = [...dayCards, ...postponedCards, ...closedCards]; // os adiados aparecem esbatidos mas não contam
 
   const ppPeriod = getCutoffPeriodPP(selectedDate, cutoffDay, 0);
   const ppClient = postponeClientId != null ? clients.find((c) => c.id === postponeClientId) : null;
@@ -939,7 +946,7 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
                   </div>
                 ) : undefined
               }
-              onAddClient={!weekLockedFlag && !markedNoClient && (hasAgendaToday || dayCards.length > 0) ? () => setAddClientOpen(true) : undefined}
+              onAddClient={!weekLockedFlag && !markedNoClient && (hasAgendaToday || dayCards.length > 0 || closedCards.length > 0) ? () => setAddClientOpen(true) : undefined}
               addClientLabel={t.addClientButton}
             >
               {shownCards.map((card) => (
@@ -980,7 +987,7 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
                 mesma linha) e o texto pode quebrar em 2 linhas dentro do
                 próprio botão (`whiteSpace:"normal"`, altura automática)
                 em vez de estourar a largura. */}
-            {!weekLockedFlag && !markedNoClient && (hasAgendaToday || dayCards.length > 0) && (
+            {!weekLockedFlag && !markedNoClient && (hasAgendaToday || dayCards.length > 0 || closedCards.length > 0) && (
               <div style={{ display: "flex", flexWrap: "nowrap", gap: 10, marginTop: -6, alignItems: "stretch" }}>
                 {entriesForDay.length === 0 && selectedDate <= TODAY && (
                   <Button
