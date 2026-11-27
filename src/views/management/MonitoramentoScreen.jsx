@@ -16,6 +16,7 @@ import {
 
 // Botões das linhas: mais baixos que os do resto do ecrã (a tabela fica mais leve).
 const ROW_BTN = { height: 34, padding: "0 12px", whiteSpace: "nowrap" };
+import { tagManagerChanges } from "../../models/managerTag.js";
 import EmployeeHorasScreen from "../employee/EmployeeHorasScreen.jsx";
 
 // Monitoramento — documento de design, secções 4.4/4.5 (mesmo ficheiro; o
@@ -43,6 +44,7 @@ function MonitoramentoScreen({ lang, setLang, staff, clients, horasData, assignm
   // Gerência a preencher as horas de um funcionário: { staffId, date } (sub-página dentro do Monitoramento).
   const [fill, setFill] = useState(null);
   const [reopenOpen, setReopenOpen] = useState(false);
+  const [finalizeOpen, setFinalizeOpen] = useState(false);
   const [remindedIds, setRemindedIds] = useState([]); // lembrados nesta sessão (evita repetir sem querer)
   const tier = useBreakpoint();
   // Largura real da área do ecrã: abaixo de ~940px a tabela não cabe com uma
@@ -255,6 +257,31 @@ function MonitoramentoScreen({ lang, setLang, staff, clients, horasData, assignm
             })}
           </div>
         )
+      )}
+      {openStaff && !isSupervisorView && setHorasData && (
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${COLORS.line}` }}>
+          {horasData[openStaff.id]?.status === "finalizado" ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, color: COLORS.ok, fontWeight: 700, fontSize: 13 }}><Check size={14} />{t.monthDone}</div>
+          ) : (
+            <>
+              <Button variant="primary" style={{ width: "100%" }} onClick={() => setFinalizeOpen(true)}>{t.finalizeMonth}</Button>
+              <div style={{ fontSize: 12, color: COLORS.ink3, marginTop: 8 }}>{t.finalizeMonthHint}</div>
+            </>
+          )}
+        </div>
+      )}
+      {openStaff && (
+        <ConfirmDialog
+          open={finalizeOpen} title={t.finalizeMonthTitle(openStaff.name)}
+          body={openWeeksInfo.reduce((n, w) => n + w.gaps, 0) > 0 ? t.finalizeMonthBodyGaps(openStaff.name, openWeeksInfo.reduce((n, w) => n + w.gaps, 0)) : t.finalizeMonthBody(openStaff.name)}
+          cancelLabel={c0.cancel} confirmLabel={t.finalizeMonth}
+          onCancel={() => setFinalizeOpen(false)}
+          onConfirm={() => {
+            const id = openStaff.id;
+            setHorasData((prev) => tagManagerChanges({ ...prev, [id]: { ...(prev[id] || {}), status: "finalizado", reopened: false } }, prev, id));
+            setFinalizeOpen(false);
+          }}
+        />
       )}
     </Drawer>
   );
