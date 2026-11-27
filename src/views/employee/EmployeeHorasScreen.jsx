@@ -204,9 +204,7 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
   const showTwoColumn = isDesktop && chunkZone !== "before" && !showFinalizedView;
 
   const migratedLocked = migrateLockedWeeksToBlocks(myHoras.lockedWeeks, payPeriod, cutoffDay);
-  const allWeeksFinalized = payPeriodChunks.every((c) => !!migratedLocked[isoDateStr(c.start)]);
   const finalizedCount = payPeriodChunks.filter((c) => !!migratedLocked[isoDateStr(c.start)]).length;
-  const canFinalizeMonth = allWeeksFinalized && !monthFinalized;
   const isLastPeriodChunk = chunkZone === "within" && payPeriodChunks.length > 0 &&
     isoDateStr(chunk.start) === isoDateStr(payPeriodChunks[payPeriodChunks.length - 1].start);
   // Estado de cada bloco do período, pro cartão "Fecho do período" (5.2.10,
@@ -713,11 +711,13 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
   const periodMissingCount = payPeriodChunks.reduce((sum, c) => sum + calPeriodDays(c).filter((d) =>
     d <= TODAY && scheduledIfActive(d).length > 0 && !dayIsCovered(myHoras, isoDateStr(d))).length, 0);
 
+  // O mês já NÃO depende de finalizar cada semana: basta o período ter terminado e não faltar nenhum dia por registar.
+  const canFinalizeMonth = !monthFinalized && payPeriod.end <= TODAY && periodMissingCount === 0;
   // Porque é que "Finalizar mês" está desativado — sempre com uma frase, nunca em silêncio.
   const finalizeBlockedReason = canFinalizeMonth ? undefined
     : periodMissingCount > 0 ? t.finalizeMonthDisabledReason(periodMissingCount)
     : payPeriod.end > TODAY ? t.finalizeMonthWaitEnd(`${pad2(payPeriod.end.getDate())}/${pad2(payPeriod.end.getMonth() + 1)}`)
-    : t.finalizeMonthWaitWeeks(payPeriodChunks.length - finalizedCount);
+    : undefined;
 
   function downloadPdf(provisional) {
     exportStaffHorasPdf({
