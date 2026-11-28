@@ -13,7 +13,7 @@ import {
   clientById, parseDMY, getOpenPeriod, unseenAvisosCount, formatPeriodLabel, staffTotalHours, staffTotalPay,
   notesForOwner, fmtEuro, fmtHoursScreen, monthAbbr, isStaffActive, boardStaff, activeClientsCount, isoDateStr, dateStrInPeriod,
   fmtHM, countReviews, inReviewWindow, pendingExpenseList, staffExpensesApproved, uniqueSentCount, groupSentItems,
-  addDays, weekBlocksOfPayPeriod, staffWithGaps, clientExpectedHours, dayScheduledClients, absenceOn, absenceApproved, pendingAbsenceRequests, pendingHolidayDecisions, postponeInbox, parseClientDate,
+  addDays, weekBlocksOfPayPeriod, staffWithGaps, clientExpectedHours, dayScheduledClients, absenceOn, absenceApproved, pendingAbsenceRequests, pendingHolidayDecisions, postponeInbox, unavailableInbox, parseClientDate,
 } from "../../models/utils.js";
 import { T } from "../../models/i18n.js";
 import { DASH } from "../../models/i18nDash.js";
@@ -125,7 +125,7 @@ function DashboardScreen({
   const pendingRequests = unseenAvisosCount(missingItems, sentItems, period);
   const absencesPending = (absences || []).filter((a) => absenceApproved(a) && !a.handled && a.date >= isoDateStr(TODAY)).length;
   const absenceRequestsPending = pendingAbsenceRequests(absences, isoDateStr(TODAY)).length;
-  const postponePending = postponeInbox(absences).length;
+  const postponePending = postponeInbox(absences).length + unavailableInbox(absences).length;
   // Feriados nos próximos 7 dias com clientes por decidir (a gerência decide em Agendas).
   const tHol = HOLIDAY_T[lang] || HOLIDAY_T.pt;
   const holidayPending = pendingHolidayDecisions(upcomingHolidays(TODAY, 7, lang).map((h) => h.iso), clients, staff, assignments, covers);

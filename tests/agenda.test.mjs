@@ -65,6 +65,23 @@ eq("horas previstas", exp.whole, 4);
   eq("greve: sem greve faltam 10, 11 e 12", miss([]).length, 3);
   eq("greve: com greve só falta o 12", miss([closure]).length, 1);
 }
+// "Não foi possível fazer" (aviso do funcionário em absences): tira o cliente do dia, não é falta, perde-se valor só se a gerência decidir
+{
+  const cl = { id: 96, name: "Medi", days: [2, 3, 4], duration: 120, hoursMode: "individual", frequency: "weekly", valueHour: 28 };
+  const asg = { "1-5": [96] };
+  const na = { id: "na-2026-11-27-96-1", staffId: 1, date: "2026-11-27", kind: "unavailable", clientIds: [96], reason: "strike", status: "auto", seen: false };
+  const covers = U.deriveUnavailables([na]);
+  eq("aviso vira período de 1 dia", covers.map((c) => [c.kind, c.from, c.to, c.clientId]), [["closure", "2026-11-27", "2026-11-27", 96]]);
+  eq("aviso não é falta", U.absenceApproved(na), false);
+  eq("aviso aparece na caixa da gerência", U.unavailableInbox([na]).length, 1);
+  eq("depois de decidir sai da caixa", U.unavailableInbox([{ ...na, decision: "lost" }]).length, 0);
+  eq("cliente sai da agenda nesse dia", U.dayScheduledClients([cl], asg, 1, new Date("2026-11-27T00:00:00"), covers).length, 0);
+  const per = { start: new Date(2026, 10, 21), end: new Date(2026, 11, 20) };
+  eq("valor perdido só com decisão 'lost'", U.lostValueInPeriod([na], [cl], per), 0);
+  eq("valor perdido = horas × valor/hora", U.lostValueInPeriod([{ ...na, decision: "lost" }], [cl], per), 56);
+  const pay = { 1: { entries: [{ date: "2026-11-27", clientId: 96, hours: 1, byManagement: true, unavailablePay: true }] } };
+  eq("horas pagas pela gerência não geram revisões", U.reconcileVisits(pay, [cl], per, { staff: [{ id: 1, name: "Ana", status: "ativo", accountType: "fixo" }], assignments: asg, covers, absences: [] }, "2026-11-28").issues.length, 0);
+}
 console.log(ok, "ok", bad, "falhas");
 }
 

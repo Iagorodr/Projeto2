@@ -6,12 +6,13 @@ import { RADIUS, FONT } from "../../styles/tokens.js";
 import { useControlSize, useBreakpoint } from "../../hooks/useBreakpoint.js";
 import { TODAY } from "../../models/data.js";
 import {
-  clientById, bestClientMatch, nameCandidates, clientDurationOn, entryClientName, isPendingClientEntry, recomputeSharedHours, unpinVisit, entryRate, visitDateOf, pad2, fmtEuro, fmtHoursScreen, dateStrInPeriod,
+  clientById, lostValueInPeriod, bestClientMatch, nameCandidates, clientDurationOn, entryClientName, isPendingClientEntry, recomputeSharedHours, unpinVisit, entryRate, visitDateOf, pad2, fmtEuro, fmtHoursScreen, dateStrInPeriod,
   buildClosedPeriodSnapshot, getCutoffPeriod, getOpenPeriod, formatPeriodLabel,
   startOfISOWeek, isoDateStr, weekLabelPT, staffTotalHours, staffTotalPay,
   weekBlocksOfPayPeriod, calPeriodLabel, boardStaff, countReviews,
   expensesOf, staffExpensesApproved, staffExpensesPending, pendingExpenseList, expectedShare, dayScheduledClients, addDays, absenceOn, isStaffActive, migrateLockedWeeksToBlocks,
 } from "../../models/utils.js";
+import { POSTPONE_T } from "../../models/i18nPostpone.js";
 import { formatTodayLabel, T, DAY_ABBR_SUN0_BY_LANG } from "../../models/i18n.js";
 import { exportStaffHorasPdf, exportPeriodSummaryPdf, exportJointHorasPdf } from "../../models/pdfExport.js";
 import {
@@ -155,6 +156,7 @@ function HorasScreen({ lang, setLang, company, clients, staff, horasData, setHor
   const expensesApprovedTotal = Math.round(staff.reduce((sum, st) => sum + staffExpensesApproved(horasData[st.id], period), 0) * 100) / 100;
   // "A pagar" = horas + reembolsos aprovados (o que a gerência realmente transfere).
   const periodGrandTotal = periodTotalEuros + expensesApprovedTotal;
+  const lostValue = lostValueInPeriod(absences, clients, period); // visitas não feitas e não refeitas (decisão da gerência)
   const pendingExpenses = pendingExpenseList(horasData);
   const pendingExpensesInPeriod = pendingExpenseList(horasData, period).length;
   const canClosePeriod = board.length > 0 && unpaidForClose === 0 && pendingExpensesInPeriod === 0;
@@ -562,6 +564,7 @@ function HorasScreen({ lang, setLang, company, clients, staff, horasData, setHor
           <div style={{ fontSize: 13, color: "#C9CFCB", fontWeight: 600, marginBottom: 6 }}>{t.heroTitle}</div>
           <div style={{ fontFamily: FONT.heading, fontSize: 40, lineHeight: 1, marginBottom: 6 }}>{fmtEuro(periodGrandTotal)}</div>
           <div style={{ fontSize: 13, color: "#A9B2AC", marginBottom: expensesApprovedTotal > 0 ? 4 : 14 }}>{fmtHoursScreen(periodTotalHours)} · {periodLabel}</div>
+          {lostValue > 0 && <div style={{ fontSize: 13, color: "#E8B4A0", marginBottom: 6 }}>{POSTPONE_T[lang].lostTitle}: {fmtEuro(lostValue)} · {POSTPONE_T[lang].lostHint}</div>}
           {expensesApprovedTotal > 0 && <div style={{ fontSize: 13, color: "#A9B2AC", marginBottom: 14 }}>{T[lang].expenses.heroLine(fmtEuro(periodTotalEuros), fmtEuro(expensesApprovedTotal))}</div>}
           <SegmentedBar
             onHero

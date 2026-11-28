@@ -9,7 +9,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { TODAY } from "../models/data.js";
 import { buildDemoState } from "../models/demoState.js";
-import { activeClientsCount, isStaffActive, snapshotClientRate, pinTeamChanges, getOpenPeriod, isoDateStr, derivePostpones } from "../models/utils.js";
+import { activeClientsCount, isStaffActive, snapshotClientRate, pinTeamChanges, getOpenPeriod, isoDateStr, derivePostpones, deriveUnavailables } from "../models/utils.js";
 import { diffKeys, mergeRemote, buildPatch, isMissingRpc } from "../models/horasSync.js";
 import { listDiff, listMerge, mapDiff, mapMerge, isEmptyDiff } from "../models/appDataSync.js";
 import { supabase, isSupabaseConfigured } from "../models/supabaseClient.js";
@@ -1179,7 +1179,8 @@ export function useAppController() {
   latestRef.current = { staff, clients, absences, covers, assignments, closedPeriods, cutoffDay };
   // Adiamentos de clientes (funcionário grava em `absences`): vistos como cobertura "de fora" e ciclo empurrado.
   const postponeView = useMemo(() => derivePostpones(absences, clients), [absences, clients]);
-  const viewCovers = useMemo(() => (postponeView.covers.length ? [...(covers || []), ...postponeView.covers] : covers), [covers, postponeView]);
+  const unavailableCovers = useMemo(() => deriveUnavailables(absences), [absences]);
+  const viewCovers = useMemo(() => ((postponeView.covers.length || unavailableCovers.length) ? [...(covers || []), ...postponeView.covers, ...unavailableCovers] : covers), [covers, postponeView, unavailableCovers]);
   return {
     saveState: isSupabaseConfigured ? saveState : "saved", retrySave,
     perspective, setPerspective, screen, setScreen, goTo, navIntent, empScreen, setEmpScreen, empClientFocus, setEmpClientFocus, openEmpClient,

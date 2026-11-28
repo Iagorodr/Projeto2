@@ -145,6 +145,10 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
   const [addClientSearch, setAddClientSearch] = useState("");
   const [advanceOpen, setAdvanceOpen] = useState(false);
   const [postponeOpen, setPostponeOpen] = useState(false);
+  const [moreClientId, setMoreClientId] = useState(null); // folha "⋯" do cartão: Não foi possível / Adiar
+  const [naStep, setNaStep] = useState(false);
+  const [naReason, setNaReason] = useState("strike");
+  const [naNote, setNaNote] = useState("");
   const [postponeClientId, setPostponeClientId] = useState(null);
   const pp = POSTPONE_T[lang] || POSTPONE_T.pt;
   const [extraTarget, setExtraTarget] = useState(null);
@@ -548,7 +552,7 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
       checked: !!entry, entry,
       extraPill: entry ? extraPillOf(entry) : undefined, extraPillVariant: entry && entry.extraMinutes < 0 ? "neutral" : "pending", soloHint: entry ? soloHintOf(entry) : undefined,
       soloAllowed: soloAllowedFor(entry), soloActive: !!(entry && entry.solo), conflict: !!(entry && entry.conflict),
-      canPostpone: canPostpone(client),
+      canPostpone: canPostpone(client), canMore: !!setAbsences && !weekLockedFlag && !entry,
     };
   });
   const adHocCards = entriesForDay.filter((e) => !scheduledIds.has(e.clientId)).map((entry, ai) => {
@@ -569,7 +573,11 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
     .filter((x) => !entriesForDay.some((e) => e.clientId === x.clientId))
     .map((x) => {
       const cl = clients.find((c) => c.id === x.clientId);
-      return { id: `closed-${x.closure.id}-${x.clientId}`, clientId: x.clientId, name: cl ? cl.name : "—", subtitle: "", checked: false, dimmed: true, dimmedNote: t.closureCardNote(x.closure.reason, x.closure.note), readOnly: true };
+      const mine = x.closure.fromEmployee && String(x.closure.byStaffId) === String(staffId) && !weekLockedFlag;
+      const noticeId = mine ? String(x.closure.id).replace(/^na:/, "") : null;
+      const rowOf = noticeId ? (absences || []).find((a) => a.id === noticeId) : null;
+      const undo = rowOf && !rowOf.decision ? { label: pp.naUndo, onClick: () => { setAbsences((prev) => (prev || []).filter((a) => a.id !== noticeId)); showToast(pp.naUndoToast); } } : undefined;
+      return { id: `closed-${x.closure.id}-${x.clientId}`, clientId: x.clientId, name: cl ? cl.name : "—", subtitle: "", checked: false, dimmed: true, dimmedNote: t.closureCardNote(x.closure.reason, x.closure.note), readOnly: true, dimmedAction: undo };
     });
   const dayCards = [...scheduledCards, ...adHocCards];
   const shownCards = [...dayCards, ...postponedCards, ...closedCards]; // os adiados aparecem esbatidos mas não contam
@@ -577,6 +585,21 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
   const ppPeriod = getCutoffPeriodPP(selectedDate, cutoffDay, 0);
   const ppClient = postponeClientId != null ? clients.find((c) => c.id === postponeClientId) : null;
   const ppSecond = ppClient ? postponesInPeriod(covers, ppClient.id, ppPeriod) >= 1 : false;
+  const moreClient = moreClientId != null ? clients.find((c) => c.id === moreClientId) : null;
+  function closeMore() { setMoreClientId(null); setNaStep(false); setNaReason("strike"); setNaNote(""); }
+  // "Não foi possível fazer" (greve, cliente fechado…): vale logo para o dia; a gerência decide depois.
+  function confirmUnavailable() {
+    if (!moreClient || !setAbsences) return;
+    const ids = postponeStaffIds(assignments, staff, moreClient.id, selectedKey);
+    const owners = ids.includes(staffId) ? ids : [...ids, staffId];
+    const row = {
+      id: `na-${selectedKey}-${moreClient.id}-${staffId}`, staffId, date: selectedKey, kind: "unavailable", clientIds: [moreClient.id], owners,
+      reason: naReason, note: naNote.trim(), status: "auto", seen: false, handled: false, createdAt: new Date().toISOString(), requestId: `na-${staffId}-${Date.now().toString(36)}`,
+    };
+    setAbsences((prev) => [...(prev || []).filter((a) => a.id !== row.id), row]);
+    showToast(pp.naToast(moreClient.name));
+    closeMore();
+  }
   function confirmPostpone() {
     if (!ppClient || !setAbsences) return;
     const ids = postponeStaffIds(assignments, staff, ppClient.id, selectedKey);
@@ -966,8 +989,8 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
                   conflictTag={card.conflict ? t.conflictTag : undefined}
                   managerTag={card.entry && card.entry.byManagement ? t.byManagerShort : undefined}
                   extraTimeLabel={t.extraTimeButton}
-                  onPostpone={card.canPostpone ? () => { setPostponeClientId(card.clientId); setPostponeOpen(true); } : undefined}
-                  postponeLabel={pp.iconLabel}
+                  onMore={card.canMore ? () => setMoreClientId(card.clientId) : undefined} moreLabel={pp.moreLabel}
+                  dimmedAction={card.dimmedAction}
                 />
               ))}
             </DayPanel>
@@ -1196,6 +1219,35 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
       </Drawer>
 
       {/* Folha: "Fiz o cliente de outro dia" (adiantar) */}
+      {/* Folha "⋯": Não foi possível fazer / Adiar */}
+      <Drawer open={!!moreClient} onClose={closeMore} title={moreClient ? moreClient.name : pp.moreTitle} width={420}
+        footer={naStep ? <Button size="mobile" style={{ width: "100%" }} onClick={confirmUnavailable}>{pp.naConfirm}</Button> : undefined}>
+        {!naStep ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <button type="button" onClick={() => setNaStep(true)} style={{ textAlign: "left", padding: "14px 16px", borderRadius: 16, border: `1.5px solid ${COLORS.line}`, background: COLORS.card, cursor: "pointer", fontFamily: "inherit" }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: COLORS.ink }}>{pp.optUnavailable}</div>
+              <div style={{ fontSize: 13, color: COLORS.ink2, marginTop: 2 }}>{pp.optUnavailableHint}</div>
+            </button>
+            {moreClient && canPostpone(moreClient) && (
+              <button type="button" onClick={() => { const id = moreClient.id; closeMore(); setPostponeClientId(id); setPostponeOpen(true); }} style={{ textAlign: "left", padding: "14px 16px", borderRadius: 16, border: `1.5px solid ${COLORS.line}`, background: COLORS.card, cursor: "pointer", fontFamily: "inherit" }}>
+                <div style={{ fontSize: 16, fontWeight: 700, color: COLORS.ink }}>{pp.optPostpone}</div>
+                <div style={{ fontSize: 13, color: COLORS.ink2, marginTop: 2 }}>{pp.optPostponeHint}</div>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ fontSize: 13.5, color: COLORS.ink2 }}>{pp.naIntro}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {Object.entries(pp.reasons).map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setNaReason(k)} aria-pressed={naReason === k} style={{ minHeight: 44, padding: "0 16px", borderRadius: 22, border: `1.5px solid ${naReason === k ? "var(--p1)" : COLORS.line}`, background: naReason === k ? "var(--p1-8)" : COLORS.card, color: COLORS.ink, fontSize: 14.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{label}</button>
+              ))}
+            </div>
+            <input value={naNote} onChange={(e) => setNaNote(e.target.value)} placeholder={pp.naNote} maxLength={140} style={{ minHeight: 48, borderRadius: 14, border: `1.5px solid ${COLORS.line}`, padding: "0 14px", fontSize: 15, fontFamily: "inherit" }} />
+            <div role="note" style={{ border: `1.5px solid ${COLORS.clay || COLORS.line}`, background: COLORS.clayTint || COLORS.card, color: COLORS.clayInk || COLORS.ink, borderRadius: 12, padding: "10px 12px", fontSize: 13 }}>{pp.naWarn}</div>
+          </div>
+        )}
+      </Drawer>
       <Drawer open={postponeOpen} onClose={() => { setPostponeOpen(false); setPostponeClientId(null); }} title={pp.title} width={420}
         footer={<Button size="mobile" style={{ width: "100%" }} onClick={confirmPostpone} disabled={!ppClient}>{ppSecond ? pp.confirmSecond : pp.confirm}</Button>}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

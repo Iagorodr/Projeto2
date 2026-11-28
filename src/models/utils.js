@@ -238,7 +238,7 @@ function expectedShare(ctx, client, isoDate, staffId) {
 function entryPairs(horasData, period, only) {
   const pairs = new Map();
   Object.keys(horasData || {}).forEach((sid) => ((horasData[sid] && horasData[sid].entries) || []).forEach((e) => {
-    if (e.voided || !e.clientId) return;
+    if (e.voided || !e.clientId || e.unavailablePay) return;
     if (period && !dateStrInPeriod(e.date, period)) return;
     if (only && !only.has(e.clientId)) return;
     const v = visitDateOf(e);
@@ -249,7 +249,7 @@ function entryPairs(horasData, period, only) {
 function markersOf(horasData, date, clientId) {
   const out = [];
   Object.keys(horasData || {}).forEach((sid) => {
-    const e = ((horasData[sid] && horasData[sid].entries) || []).find((x) => visitDateOf(x) === date && x.clientId === clientId && !x.voided);
+    const e = ((horasData[sid] && horasData[sid].entries) || []).find((x) => visitDateOf(x) === date && x.clientId === clientId && !x.voided && !x.unavailablePay);
     if (e) out.push({ staffId: sid, entry: e });
   });
   return out;
@@ -466,7 +466,7 @@ function analyseClientWeek(horasData, client, days, ctx, opts = {}) {
   const groups = new Map();
   Object.keys(horasData || {}).forEach((sid) => {
     ((horasData[sid] && horasData[sid].entries) || []).forEach((e, idx) => {
-      if (e.voided || e.clientId !== cid || !daySet.has(e.date)) return;
+      if (e.voided || e.unavailablePay || e.clientId !== cid || !daySet.has(e.date)) return;
       const v = visitDateOf(e);
       if (!groups.has(v)) groups.set(v, []);
       groups.get(v).push({ staffId: sid, idx, workDate: e.date, hours: e.hours || 0, entry: e });
@@ -2133,7 +2133,30 @@ function notesForOwner(personalNotes, ownerId) {
 // Só conta para a agenda o que está aprovado: pendente e recusado não tiram nada.
 // Linha de `absences` com `kind: "postpone"` = cliente adiado pelo funcionário (não é falta): ver `derivePostpones`.
 function isPostponeAbsence(a) { return !!a && a.kind === "postpone"; }
-function absenceApproved(a) { return !isPostponeAbsence(a) && (!a.status || a.status === "approved"); }
+// "Não foi possível fazer" (`kind: "unavailable"`): o funcionário avisa, no local, que o cliente não pôde ser feito
+// (greve, fechado…). Não é falta. Vale logo (ver `deriveUnavailables`) e a gerência decide depois (`decision`).
+function isUnavailableAbsence(a) { return !!a && a.kind === "unavailable"; }
+function isPlanAbsence(a) { return isPostponeAbsence(a) || isUnavailableAbsence(a); }
+function absenceApproved(a) { return !isPlanAbsence(a) && (!a.status || a.status === "approved"); }
+// Gerência: avisos de "não foi possível" por ver/decidir (sem `decision` ou sem `seen`).
+function unavailableInbox(absences) {
+  return (absences || []).filter((a) => isUnavailableAbsence(a) && !a.decision)
+    .map((a) => ({ id: a.id, clientId: (a.clientIds || [])[0], date: a.date, byStaffId: a.staffId, reason: a.reason || "other", note: a.note || "", createdAt: a.createdAt || "" }))
+    .sort((x, y) => String(x.createdAt).localeCompare(String(y.createdAt)));
+}
+// Cada aviso vira, só para leitura, um período de um dia "cliente indisponível" (ver `closureOn`): o cliente sai da
+// agenda desse dia para todos. O funcionário só grava em `absences`; nada disto vai para `covers`.
+function deriveUnavailables(absences) {
+  return (absences || []).filter(isUnavailableAbsence).map((a) => ({
+    id: `na:${a.id}`, kind: "closure", synthetic: true, clientId: (a.clientIds || [])[0], from: a.date, to: a.date,
+    reason: a.reason || "other", note: a.note || "", byStaffId: a.staffId, fromEmployee: true,
+  })).filter((cv) => cv.clientId != null);
+}
+// Valor perdido no período: avisos que a gerência decidiu "não refazer" (valor/hora × duração do cliente nesse dia).
+function lostValueInPeriod(absences, clients, period) {
+  return (absences || []).filter((a) => isUnavailableAbsence(a) && a.decision === "lost" && dateStrInPeriod(a.date, period))
+    .reduce((sum, a) => { const c = clientById(clients, (a.clientIds || [])[0]); return sum + (c ? ((clientDurationOn(c, a.date) || 0) / 60) * (Number(c.valueHour) || 0) : 0); }, 0);
+}
 // Falta do DIA TODO (aprovada). Faltas só de alguns clientes não entram aqui: ver `partialAbsenceOn`.
 function absenceOn(absences, staffId, isoDate) {
   return (absences || []).find((a) => a.staffId === staffId && a.date === isoDate && absenceApproved(a) && !(a.clientIds && a.clientIds.length)) || null;
@@ -2152,7 +2175,7 @@ function clientAbsentOn(absences, staffId, clientId, isoDate) {
 function pendingAbsenceRequests(absences, todayIso) {
   const map = new Map();
   (absences || []).forEach((a) => {
-    if (a.status !== "pending" || isPostponeAbsence(a)) return;
+    if (a.status !== "pending" || isPlanAbsence(a)) return;
     if (todayIso && a.date < todayIso) return;
     const key = a.requestId || a.id;
     if (!map.has(key)) map.set(key, { id: key, staffId: a.staffId, kind: a.kind || "absence", note: a.note || "", clientIds: a.clientIds || [], createdAt: a.createdAt || "", dates: [], ids: [] });
@@ -2425,5 +2448,5 @@ function emailInUse(staffList, companyEmail, email, excludeId) {
 // Papéis com ecrã de supervisor: "supervisor" e "gerencia_supervisor" (este também pode alternar para a vista de gerência).
 const isSupervisorRole = (role) => role === "supervisor" || role === "gerencia_supervisor";
 
-export { isClosureCover, closureOn, closedClientsOn, dowOfIso, pinTeamChanges, isVisitCover, isHolidayCover, isPostponeCover, isPlanCover, postponeEligible, postponeStaffIds, postponesInPeriod, postponeFor, postponeInbox, derivePostpones, isPostponeAbsence, clientWeekDays, holidayClientsOn, holidayDecisions, pendingHolidayDecisions, visitScheduledOn, entryRate, snapshotClientRate, pinClientHours, unpinHours, unpinVisit, staffWithGaps, EXPENSE_TYPES, parseMoneyInput, expensesOf, expenseApprovedValue, staffExpensesApproved, staffExpensesPending, pendingExpenseList, staffKnowsClient, outsideLeftover, pendingRepasses, markRepassed, normalizeName, findByName, normalizeEmail, emailInUse, isSupervisorRole, partnerOf, linkPartners, entryClientName, isPendingClientEntry, clientById, dayIsCovered, recomputeSharedHours, planHoursRecalc, isHorasFrozenOn, visitDateOf, joinVisit, expectedTeamIds, expectedShare, planLeftovers, applyLeftovers, listConflicts, resolveConflict, countReviews, reconcileVisits, weeksOfPeriod, inReviewWindow, hoursImpact, applyJoinIssue, acceptExtra, keepSeparate, voidExtra, ackMissing, assignPendingEntry, applySuggestion, applyHoursChanges, confirmHoursOk, suggestSameVisit, linkSameVisit, nameCandidates, bestClientMatch, helpVisits, ackHelp, splitMismatches, applySplit, ackSplit, staffById, isStaffActive, clientDurationOnDow, clientDurationOn, clientPartMinutes, staffStartedOn, closeDeadlineInfo, boardStaff, activeClientsCount, pad2, fmtEuro, compactEuro, fmtHoursNum, fmtHoursScreen, fmtMinutes, parseDMY, dateStrInPeriod, buildClosedPeriodSnapshot, getCutoffPeriod, getOpenPeriod, getNextPeriod, isSolicitationOld, isSolicitationStale, unseenAvisosCount, sentGroupKey, groupSentItems, uniqueSentCount, recipientsText, formatPeriodLabel, startOfISOWeek, addDays, isoDateStr, weekDiff, REFERENCE_WEEK_START, clientAppliesThisWeek, clientAppliesOnDate, knownClientActiveOn, knownClientsOn, parseClientDate, clientValidityRange, clientValidOnDate, clientValidInWeek, weekLabelPT, getWeekChunk, getPayPeriodFor, getWeekChunkFor, nextWeekChunk, prevWeekChunk, buildWeekChunkSequence, weekChunksOfPayPeriod, weekBlocksOfPayPeriod, migrateLockedWeeksToBlocks, calPeriodDays, calPeriodLabel, staffTotalHours, staffTotalPay, getAssignedClientIds, dayScheduledClients, coverActiveOn, agendaClientIdsOn, coveredAwayOn, coveringOn, coverOverlaps, recentClosedPeriodsChronological, shortMonthFromIso, notesForOwner, absenceOn, absenceApproved, partialAbsenceOn, clientAbsentOn, pendingAbsenceRequests, isoDatesBetween, fmtNoteDate, thisWeekSummary, periodMissingDays, staffWithGapsCount, monthAbbr, clientTotalHours, clientTeamStaffIds, agendaHoursSuggestion, parseHoursInput, fmtHM, pctChange, clientExpectedHours
+export { isUnavailableAbsence, isPlanAbsence, unavailableInbox, deriveUnavailables, lostValueInPeriod, isClosureCover, closureOn, closedClientsOn, dowOfIso, pinTeamChanges, isVisitCover, isHolidayCover, isPostponeCover, isPlanCover, postponeEligible, postponeStaffIds, postponesInPeriod, postponeFor, postponeInbox, derivePostpones, isPostponeAbsence, clientWeekDays, holidayClientsOn, holidayDecisions, pendingHolidayDecisions, visitScheduledOn, entryRate, snapshotClientRate, pinClientHours, unpinHours, unpinVisit, staffWithGaps, EXPENSE_TYPES, parseMoneyInput, expensesOf, expenseApprovedValue, staffExpensesApproved, staffExpensesPending, pendingExpenseList, staffKnowsClient, outsideLeftover, pendingRepasses, markRepassed, normalizeName, findByName, normalizeEmail, emailInUse, isSupervisorRole, partnerOf, linkPartners, entryClientName, isPendingClientEntry, clientById, dayIsCovered, recomputeSharedHours, planHoursRecalc, isHorasFrozenOn, visitDateOf, joinVisit, expectedTeamIds, expectedShare, planLeftovers, applyLeftovers, listConflicts, resolveConflict, countReviews, reconcileVisits, weeksOfPeriod, inReviewWindow, hoursImpact, applyJoinIssue, acceptExtra, keepSeparate, voidExtra, ackMissing, assignPendingEntry, applySuggestion, applyHoursChanges, confirmHoursOk, suggestSameVisit, linkSameVisit, nameCandidates, bestClientMatch, helpVisits, ackHelp, splitMismatches, applySplit, ackSplit, staffById, isStaffActive, clientDurationOnDow, clientDurationOn, clientPartMinutes, staffStartedOn, closeDeadlineInfo, boardStaff, activeClientsCount, pad2, fmtEuro, compactEuro, fmtHoursNum, fmtHoursScreen, fmtMinutes, parseDMY, dateStrInPeriod, buildClosedPeriodSnapshot, getCutoffPeriod, getOpenPeriod, getNextPeriod, isSolicitationOld, isSolicitationStale, unseenAvisosCount, sentGroupKey, groupSentItems, uniqueSentCount, recipientsText, formatPeriodLabel, startOfISOWeek, addDays, isoDateStr, weekDiff, REFERENCE_WEEK_START, clientAppliesThisWeek, clientAppliesOnDate, knownClientActiveOn, knownClientsOn, parseClientDate, clientValidityRange, clientValidOnDate, clientValidInWeek, weekLabelPT, getWeekChunk, getPayPeriodFor, getWeekChunkFor, nextWeekChunk, prevWeekChunk, buildWeekChunkSequence, weekChunksOfPayPeriod, weekBlocksOfPayPeriod, migrateLockedWeeksToBlocks, calPeriodDays, calPeriodLabel, staffTotalHours, staffTotalPay, getAssignedClientIds, dayScheduledClients, coverActiveOn, agendaClientIdsOn, coveredAwayOn, coveringOn, coverOverlaps, recentClosedPeriodsChronological, shortMonthFromIso, notesForOwner, absenceOn, absenceApproved, partialAbsenceOn, clientAbsentOn, pendingAbsenceRequests, isoDatesBetween, fmtNoteDate, thisWeekSummary, periodMissingDays, staffWithGapsCount, monthAbbr, clientTotalHours, clientTeamStaffIds, agendaHoursSuggestion, parseHoursInput, fmtHM, pctChange, clientExpectedHours
 };

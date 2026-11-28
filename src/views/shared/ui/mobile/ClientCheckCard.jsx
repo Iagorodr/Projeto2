@@ -11,7 +11,7 @@
 // Horas; este componente só dá os `onToggle`/`onExtraTime` como callbacks.
 // `extraPill`: texto opcional tipo "+30 min · por aprovar" (pílula âmbar,
 // mostrada quando já há horas extra pedidas nesse cliente).
-import { Check, Clock, User, Undo2, CalendarClock } from "lucide-react";
+import { Check, Clock, User, Undo2, CalendarClock, MoreHorizontal } from "lucide-react";
 import { COLORS } from "../../../../styles/colors.js";
 import { SHADOW } from "../../../../styles/tokens.js";
 import { Pill } from "../Pill.jsx";
@@ -39,7 +39,7 @@ function ActionButton({ icon: Icon, label, onClick, active }) {
 function ClientCheckCard({
   name, subtitle, checked, onToggle, onExtraTime, extraTimeLabel = "Fiz mais tempo",
   extraPill, extraPillVariant = "pending", readOnly, dimmed, dimmedNote, onAdjustSplit, adjustSplitLabel,
-  onSolo, soloLabel, soloActive, soloTag, soloUndoLabel, conflictTag, managerTag, onPostpone, postponeLabel,
+  onSolo, soloLabel, soloActive, soloTag, soloUndoLabel, conflictTag, managerTag, onPostpone, postponeLabel, onMore, moreLabel, dimmedAction,
 }) {
   const text = dimmed && dimmedNote ? dimmedNote : (subtitle || "");
   const m = !dimmed ? HOURS_RE.exec(text) : null;
@@ -76,6 +76,9 @@ function ClientCheckCard({
             {name}
           </div>
           {rest && <div style={{ fontSize: 14, color: COLORS.ink2, marginTop: 2, lineHeight: 1.3 }}>{rest}</div>}
+          {dimmed && dimmedAction && (
+            <button type="button" onClick={dimmedAction.onClick} style={{ marginTop: 6, minHeight: 40, padding: "0 14px", borderRadius: 20, border: `1.5px solid ${COLORS.line}`, background: COLORS.card, color: COLORS.ink, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{dimmedAction.label}</button>
+          )}
           {(extraPill || conflictTag || managerTag || (soloActive && soloTag)) && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
               {extraPill && <Pill variant={extraPillVariant}>{extraPill}</Pill>}
@@ -89,7 +92,13 @@ function ClientCheckCard({
         {hours && (
           <div style={{ fontFamily: HEADING, fontSize: 22, color: COLORS.ink, flexShrink: 0, whiteSpace: "nowrap" }}>{hours}</div>
         )}
-        {onPostpone && !checked && !readOnly && !dimmed && (
+        {onMore && !checked && !readOnly && !dimmed && (
+          <button type="button" onClick={onMore} aria-label={moreLabel} title={moreLabel}
+            style={{ width: 40, height: 40, borderRadius: "50%", flexShrink: 0, border: `1.5px solid ${COLORS.line}`, background: COLORS.card, color: COLORS.ink2, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+            <MoreHorizontal size={20} strokeWidth={2.3} />
+          </button>
+        )}
+        {!onMore && onPostpone && !checked && !readOnly && !dimmed && (
           <button type="button" onClick={onPostpone} aria-label={postponeLabel} title={postponeLabel}
             style={{ width: 40, height: 40, borderRadius: "50%", flexShrink: 0, border: `1.5px solid ${COLORS.line}`, background: COLORS.card, color: COLORS.ink2, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
             <CalendarClock size={18} strokeWidth={2.1} />

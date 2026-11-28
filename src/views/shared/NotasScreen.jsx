@@ -11,6 +11,7 @@ import { upcomingHolidays } from "../../models/holidays.js";
 import { Field } from "./Layout.jsx";
 import AbsenceRequests from "./AbsenceRequests.jsx";
 import PostponeInbox from "./PostponeInbox.jsx";
+import UnavailableInbox from "./UnavailableInbox.jsx";
 import { PageHeader, Button, IconButton, Drawer, Pill, Card, Toast, InfoTip, MobileHeader, Fab } from "./ui/index.js";
 import { usePushNotifications } from "../../hooks/usePushNotifications.js";
 
@@ -138,7 +139,7 @@ function PushStatus({ push, t, c0, desktop }) {
 // `desktop` escolhe o enquadramento (PC/tablet = `PageHeader`+conteúdo,
 // telemóvel = moldura `mobStyles.phone`) — mesmo padrão já usado em
 // EmployeeHistoricoScreen.jsx/EmployeeAvisosScreen.jsx.
-function NotasScreen({ lang, setLang, onHome, ownerId, personalNotes, setPersonalNotes, desktop, absences, setAbsences, staff, clients }) {
+function NotasScreen({ lang, setLang, onHome, ownerId, personalNotes, setPersonalNotes, desktop, absences, setAbsences, staff, clients, setHorasData }) {
   const t = T[lang].notas;
   const c0 = T[lang].common;
   const todayIso = isoDateStr(TODAY);
@@ -233,6 +234,7 @@ function NotasScreen({ lang, setLang, onHome, ownerId, personalNotes, setPersona
 
   const requests = ownerId === "management" && setAbsences ? (
     <>
+      <UnavailableInbox lang={lang} absences={absences} setAbsences={setAbsences} setHorasData={setHorasData} staff={staff || []} clients={clients || []} />
       <PostponeInbox lang={lang} absences={absences} setAbsences={setAbsences} staff={staff || []} clients={clients || []} />
       <AbsenceRequests lang={lang} absences={absences} setAbsences={setAbsences} staff={staff || []} clients={clients || []} />
     </>
