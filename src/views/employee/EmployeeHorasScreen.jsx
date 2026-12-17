@@ -164,6 +164,9 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
   const [customCity, setCustomCity] = useState("");
   const [customHours, setCustomHours] = useState(1);
   const [finalizeMonthConfirmOpen, setFinalizeMonthConfirmOpen] = useState(false);
+  // "Revisar": depois de tocar em Revisar nos avisos de Finalizar dia/semana/mês, a faixa de dias pinta
+  // de vermelho (nada marcado) ou amarelo (falta algum cliente) até o funcionário mexer nas marcações.
+  const [reviewHighlight, setReviewHighlight] = useState(false);
   const [expenseAskOpen, setExpenseAskOpen] = useState(false);
   const [expenseNonce, setExpenseNonce] = useState(0);
   const [correctionOpen, setCorrectionOpen] = useState(false);
@@ -489,6 +492,55 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
     setFinalizeMonthConfirmOpen(false);
   }
 
+  // Clientes da agenda do dia `d` que ainda não têm marcação (nem foram adiantados/adiados): o aviso "Revisar".
+  function unmarkedClientsOn(d) {
+    const key = isoDateStr(d);
+    return scheduledIfActive(d).filter((c) =>
+      !myHoras.entries.some((e) => !e.voided && ((e.date === key && e.clientId === c.id) || (e.replacesDate === key && e.clientId === c.id)))
+      && !postponeFor(covers, staffId, c.id, key));
+  }
+  const reviewDayKind = (d) => {
+    if (d > TODAY) return null;
+    if (weekLockedFlag) return null;
+    const missing = unmarkedClientsOn(d);
+    if (missing.length === 0) return null;
+    return dayIsCovered(myHoras, isoDateStr(d)) ? "partial" : "empty";
+  };
+
+  // Dias (até hoje) com clientes por marcar, para o texto do aviso e para saltar ao primeiro dia a rever.
+  function reviewGapsIn(dayList) {
+    return dayList.filter((d) => d <= TODAY).map((d) => ({ d, key: isoDateStr(d), missing: unmarkedClientsOn(d), covered: dayIsCovered(myHoras, isoDateStr(d)) }))
+      .filter((g) => g.missing.length > 0);
+  }
+  const reviewGapLine = (g) => `${dayAbbr[g.d.getDay()]} ${dmOf(g.d)} — ${g.covered ? pp.reviewGapSome(g.missing.map((c) => c.name).join(", ")) : pp.reviewGapNone}`;
+  function ReviewBody({ intro, gaps }) {
+    return (
+      <div>
+        {intro && <div style={{ marginBottom: 10 }}>{intro}</div>}
+        <div style={{ marginBottom: gaps.length ? 10 : 0 }}>{pp.reviewReminder}</div>
+        {gaps.length === 0 ? (
+          <div style={{ color: COLORS.ink3 }}>{pp.reviewNoGaps}</div>
+        ) : (
+          <div style={{ background: "#FFF3BF", border: "1px solid #E0A800", borderRadius: 10, padding: "8px 12px", color: COLORS.ink }}>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>{pp.reviewGapsTitle}</div>
+            {gaps.slice(0, 8).map((g) => <div key={g.key} style={{ fontSize: 13 }}>{reviewGapLine(g)}</div>)}
+            {gaps.length > 8 && <div style={{ fontSize: 13 }}>…</div>}
+          </div>
+        )}
+      </div>
+    );
+  }
+  // "Revisar": fecha o aviso, pinta os dias e salta para o primeiro dia com falta.
+  function startReview(gaps) {
+    setFinalizeDaySheetOpen(false); setConfirmWeekOpen(false); setFinalizeMonthConfirmOpen(false);
+    setReviewHighlight(true);
+    if (gaps.length === 0) return;
+    const first = gaps[0];
+    const ci = chunks.list.findIndex((b) => calPeriodDays(b).some((x) => isoDateStr(x) === first.key));
+    if (ci >= 0) setChunkIndex(ci);
+    setSelectedDateKey(first.key);
+  }
+
   // WeekStrip (5.2.1/5.2.2): um mosaico por dia do bloco.
   const weekStripDays = days.map((d) => {
     const dateKey = isoDateStr(d);
@@ -503,7 +555,8 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
     else if (isFuture) state = "future";
     else state = "missing";
     if (dateKey === selectedKey) state = "selected";
-    return { key: dateKey, dayLabel: dayAbbr[d.getDay()], dayNumber: d.getDate(), state, isToday: dateKey === isoDateStr(TODAY) };
+    const review = reviewHighlight ? reviewDayKind(d) : null;
+    return { key: dateKey, dayLabel: dayAbbr[d.getDay()], dayNumber: d.getDate(), state, isToday: dateKey === isoDateStr(TODAY), review };
   });
 
   // Faixa "em falta" (5.2.3), só com dias do bloco atual.
@@ -911,6 +964,12 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
           <>
           <div style={{ flex: 1, minWidth: 0, width: "100%", maxWidth: showTwoColumn ? 620 : undefined, display: "flex", flexDirection: "column", gap: 16 }}>
             <WeekStrip days={weekStripDays} onSelectDay={setSelectedDateKey} legend={t.weekStripLegend} legendItems={t.weekLegend} />
+            {reviewHighlight && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: -8, fontSize: 12, color: COLORS.ink2 }}>
+                <span>{pp.reviewLegend}</span>
+                <button type="button" onClick={() => setReviewHighlight(false)} style={{ border: "none", background: "none", color: COLORS.primary, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", padding: 4 }}>{pp.reviewClear}</button>
+              </div>
+            )}
 
             {(() => {
               // Avisos do topo (B1): se houver vários ao mesmo tempo, mostra só o mais urgente + "+N avisos".
@@ -1335,8 +1394,11 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
       <Drawer
         open={finalizeDaySheetOpen} onClose={() => setFinalizeDaySheetOpen(false)}
         title={t.finalizeDaySheetTitle(weekdayFull[selectedDate.getDay()], dmOf(selectedDate))} width={380}
-        footer={<><Button variant="secondary" onClick={() => setFinalizeDaySheetOpen(false)}>{t.finalizeDayBack}</Button><Button variant="primary" onClick={confirmFinalizeDay}>{t.finalizeDayConfirm}</Button></>}
+        footer={<><Button variant="secondary" onClick={() => startReview(reviewGapsIn([selectedDate]))}>{pp.reviewBtn}</Button><Button variant="primary" onClick={confirmFinalizeDay}>{pp.reviewOk}</Button></>}
       >
+        <div style={{ fontSize: 13.5, color: COLORS.ink2, lineHeight: 1.5, marginBottom: 14 }}>
+          <ReviewBody gaps={reviewGapsIn([selectedDate])} />
+        </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
           {entriesForDay.map((e, i) => {
             return (
@@ -1360,9 +1422,9 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
         onCancel={() => setNoClientConfirmOpen(false)} onConfirm={confirmNoClientDay}
       />
       <ConfirmDialog
-        open={confirmWeekOpen} title={t.confirmWeekTitle} body={t.confirmWeekBody}
-        cancelLabel={t.confirmNo} confirmLabel={t.confirmYes} destructive
-        onCancel={() => setConfirmWeekOpen(false)} onConfirm={finalizeWeek}
+        open={confirmWeekOpen} title={t.confirmWeekTitle} body={<ReviewBody intro={t.confirmWeekBody} gaps={reviewGapsIn(days)} />}
+        cancelLabel={pp.reviewBtn} confirmLabel={pp.reviewOk} destructive
+        onCancel={() => startReview(reviewGapsIn(days))} onConfirm={finalizeWeek}
       />
       <ConfirmDialog
         open={reopenWeekOpen} title={t.reopenWeekTitle} body={t.reopenWeekBody}
@@ -1371,9 +1433,11 @@ function EmployeeHorasScreen({ topNotice = null, lang, setLang, onHome, staffId,
       />
       <ConfirmDialog
         open={finalizeMonthConfirmOpen} title={t.finalizeMonthConfirmTitle}
-        body={canExpenses && periodExpenses.length > 0 ? `${t.finalizeMonthConfirmBody} ${te.finalizeNote(periodExpenses.length, fmtEuro(periodExpenses.reduce((s2, x) => s2 + x.amount, 0)))}` : t.finalizeMonthConfirmBody}
-        cancelLabel={t.confirmNo} confirmLabel={t.confirmYes} destructive
-        onCancel={() => setFinalizeMonthConfirmOpen(false)} onConfirm={finalizeMonth}
+        body={<ReviewBody
+          intro={canExpenses && periodExpenses.length > 0 ? `${pp.reviewMonthBody} ${te.finalizeNote(periodExpenses.length, fmtEuro(periodExpenses.reduce((s2, x) => s2 + x.amount, 0)))}` : pp.reviewMonthBody}
+          gaps={reviewGapsIn(payPeriodChunks.flatMap((c) => calPeriodDays(c)))} />}
+        cancelLabel={pp.reviewBtn} confirmLabel={pp.reviewOk} destructive
+        onCancel={() => startReview(reviewGapsIn(payPeriodChunks.flatMap((c) => calPeriodDays(c))))} onConfirm={finalizeMonth}
       />
 
       {expenseAskOpen && (

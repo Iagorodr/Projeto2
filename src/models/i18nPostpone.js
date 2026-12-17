@@ -1,6 +1,13 @@
 // Textos do adiamento de cliente para a semana seguinte (funcionário) e do aviso/aprovação (gerência).
 export const POSTPONE_T = {
   pt: {
+    reviewBtn: "Revisar", reviewOk: "Está certo",
+    reviewReminder: "Antes de finalizar: confirme que não falta marcar nenhum cliente. Às vezes passa despercebido, ou desmarca-se um sem querer.",
+    reviewNoGaps: "Pelo que vejo, está tudo marcado.",
+    reviewGapsTitle: "Falta marcar:",
+    reviewGapNone: "nada marcado", reviewGapSome: (names) => `falta ${names}`,
+    reviewLegend: "Vermelho: nada marcado · Amarelo: falta algum cliente", reviewClear: "Limpar",
+    reviewMonthBody: "Depois disto só a gerência pode reabrir para correção.",
     moreLabel: "Mais opções", moreTitle: "Mais opções",
     optUnavailable: "Não foi possível fazer", optUnavailableHint: "Greve, cliente fechado ou sem acesso. A gerência é avisada e decide.",
     optPostpone: "Adiar para a próxima semana", optPostponeHint: "Só clientes quinzenais e mensais.",
@@ -37,6 +44,13 @@ export const POSTPONE_T = {
     pendency: "Clientes adiados ou não feitos, por ver",
   },
   en: {
+    reviewBtn: "Review", reviewOk: "It's right",
+    reviewReminder: "Before finishing: check that no client is left unmarked. It can go unnoticed, or one may have been unticked by accident.",
+    reviewNoGaps: "As far as I can see, everything is marked.",
+    reviewGapsTitle: "Still to mark:",
+    reviewGapNone: "nothing marked", reviewGapSome: (names) => `missing ${names}`,
+    reviewLegend: "Red: nothing marked · Yellow: a client is missing", reviewClear: "Clear",
+    reviewMonthBody: "After this, only management can reopen it for corrections.",
     moreLabel: "More options", moreTitle: "More options",
     optUnavailable: "Could not be done", optUnavailableHint: "Strike, client closed or no access. Management is notified and decides.",
     optPostpone: "Postpone to next week", optPostponeHint: "Only biweekly and monthly clients.",
@@ -72,6 +86,13 @@ export const POSTPONE_T = {
     pendency: "Clients postponed or not done, to review",
   },
   fr: {
+    reviewBtn: "Vérifier", reviewOk: "C'est bon",
+    reviewReminder: "Avant de terminer : vérifiez qu'aucun client n'a été oublié. Cela peut passer inaperçu, ou un client a pu être décoché par erreur.",
+    reviewNoGaps: "Tout est marqué, d'après ce que je vois.",
+    reviewGapsTitle: "Reste à marquer :",
+    reviewGapNone: "rien de marqué", reviewGapSome: (names) => `manque ${names}`,
+    reviewLegend: "Rouge : rien de marqué · Jaune : il manque un client", reviewClear: "Effacer",
+    reviewMonthBody: "Après cela, seule la direction peut rouvrir pour correction.",
     moreLabel: "Plus d'options", moreTitle: "Plus d'options",
     optUnavailable: "Impossible à faire", optUnavailableHint: "Grève, client fermé ou sans accès. La direction est prévenue et décide.",
     optPostpone: "Reporter à la semaine prochaine", optPostponeHint: "Seulement les clients bimensuels et mensuels.",

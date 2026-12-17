@@ -9,7 +9,7 @@
 // registado, em falta, sem clientes etc. — a lógica de negócio de 5.2 não
 // mora aqui, só os 8 estados visuais que o documento nomeia).
 //
-// `days`: [{ key, dayLabel (ex.: "SEG"), dayNumber, state, isToday }]
+// `days`: [{ key, dayLabel (ex.: "SEG"), dayNumber, state, isToday, review? ("empty" | "partial") }]
 // `state` ∈ "registered" | "missing" | "selected" | "noClients" |
 //           "future" | "weekLocked" | "outsideLocked" | "default"
 import { Lock } from "lucide-react";
@@ -18,8 +18,18 @@ import { COLORS } from "../../../../styles/colors.js";
 // Redesign B1: registado (traço verde em baixo) · em falta (tracejado âmbar) ·
 // sem clientes (às riscas) · hoje (contorno escuro) · selecionado (escuro).
 const HATCH = "repeating-linear-gradient(135deg, #EEF0EC 0 4px, #FAFAF8 4px 8px)";
-function tileStyle(state, isToday) {
+// "Revisar" (aviso antes de finalizar dia/semana/mês): vermelho = nada marcado, amarelo = falta algum cliente.
+const REVIEW = {
+  empty: { bg: "#FDECEA", border: "#D64545", bar: "#D64545" },
+  partial: { bg: "#FFF3BF", border: "#E0A800", bar: "#E0A800" },
+};
+function tileStyle(state, isToday, review) {
   const today = isToday ? { boxShadow: "inset 0 0 0 2.5px #151816" } : {};
+  const rv = review && REVIEW[review];
+  if (rv) {
+    if (state === "selected") return { background: "#151816", color: "#fff", border: `3px solid ${rv.border}` };
+    return { background: rv.bg, color: COLORS.ink, border: `2.5px solid ${rv.border}`, ...today };
+  }
   switch (state) {
     case "selected":
       return { background: "#151816", color: "#fff", border: "none" };
@@ -38,7 +48,8 @@ function tileStyle(state, isToday) {
   }
 }
 
-function StateIcon({ state }) {
+function StateIcon({ state, review }) {
+  if (review && REVIEW[review]) return <span style={{ width: 18, height: 4, borderRadius: 2, background: REVIEW[review].bar }} />;
   if (state === "registered") return <span style={{ width: 18, height: 4, borderRadius: 2, background: "var(--p1)" }} />;
   if (state === "selected") return <span style={{ width: 18, height: 4, borderRadius: 2, background: "var(--p1-60)" }} />;
   if (state === "missing") return <span style={{ width: 18, height: 4, borderRadius: 2, background: "#E2A93B" }} />;
@@ -60,7 +71,7 @@ function WeekStrip({ days, onSelectDay, legend = "registado · em falta · trace
     <div>
       <div style={{ display: "flex", gap: 6, overflowX: "auto", padding: "3px 1px" }}>
         {days.map((d) => {
-          const style = tileStyle(d.state, d.isToday);
+          const style = tileStyle(d.state, d.isToday, d.review);
           const clickable = d.state !== "weekLocked" && d.state !== "outsideLocked" && !!onSelectDay;
           return (
             <button
@@ -78,7 +89,7 @@ function WeekStrip({ days, onSelectDay, legend = "registado · em falta · trace
             >
               <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", opacity: 0.7 }}>{d.dayLabel}</span>
               <span style={{ fontFamily: "'Archivo Variable', 'Archivo Display', sans-serif", fontSize: 21, lineHeight: 1 }}>{d.dayNumber}</span>
-              <StateIcon state={d.state} />
+              <StateIcon state={d.state} review={d.review} />
             </button>
           );
         })}
