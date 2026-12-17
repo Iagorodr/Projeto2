@@ -22,6 +22,8 @@ import {
 import { LANG_NAMES } from "../../models/data.js";
 import { PeriodNav } from "../shared/ui/PeriodNav.jsx";
 import HoursReviewDialog from "./HoursReviewDialog.jsx";
+import { withCorrectionLog, undoMany } from "../../models/correctionLog.js";
+import { HIST_T } from "../../models/i18nHistory.js";
 import { DateField } from "../shared/FormInputs.jsx";
 import { ExpenseDecisionRow, ExpensesReviewDrawer } from "./ExpensesReview.jsx";
 
@@ -936,6 +938,7 @@ function HorasScreen({ lang, setLang, company, clients, staff, horasData, setHor
         onChange={(next, msg) => {
           // Desfazer repõe só os funcionários que esta decisão mudou (não mexe no resto).
           const prev = horasData;
+          next = withCorrectionLog(prev, next, { label: msg || "" }); // histórico de correções (aba "Histórico")
           const changed = Object.keys({ ...prev, ...next }).filter((k) => prev[k] !== next[k]);
           setHorasData(next);
           setRecalcToast(null);
@@ -944,6 +947,16 @@ function HorasScreen({ lang, setLang, company, clients, staff, horasData, setHor
             changed.forEach((k) => { if (prev[k] === undefined) delete out[k]; else out[k] = prev[k]; });
             return out;
           }));
+        }}
+        onUndoCorrections={(refs) => {
+          const ht = HIST_T[lang] || HIST_T.pt;
+          const res = undoMany(horasData, refs);
+          if (res.done > 0) setHorasData(res.data);
+          const reasons = new Set(res.failed.map((f) => f.reason));
+          const msg = res.failed.length === 0 ? ht.undoDone(res.done)
+            : res.done > 0 ? ht.failMixed(res.done, res.failed.length)
+            : reasons.has("paid") ? ht.failPaid : ht.failChanged;
+          setUndoToast(null); setRecalcToast(msg); setTimeout(() => setRecalcToast(null), 5000);
         }}
         horasData={horasData} clients={clients} staff={staff} period={period} ctx={ctx} lang={lang} t={t}
       />

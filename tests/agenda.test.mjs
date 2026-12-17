@@ -1,5 +1,6 @@
 // Testes da agenda: visitas avulsas, coberturas e horas fixas quando a equipa prevista muda. Correr: npm test
 import * as U from "../src/models/utils.js";
+import * as CL from "../src/models/correctionLog.js";
 let ok=0, bad=0; const eq=(n,a,b)=>{ const r=JSON.stringify(a)===JSON.stringify(b); r?ok++:bad++; console.log(r?"ok ":"FAIL", n, r?"":JSON.stringify(a)+" vs "+JSON.stringify(b)); };
 const c = { id: 900, name: "Replacement X", days: [], duration: 240, hoursMode: "dividida", frequency: "weekly", contractEnd: "2026-10-01" };
 const staff = [{ id: 1, name: "Ana", status: "ativo", accountType: "fixo" }, { id: 2, name: "Bia", status: "ativo", accountType: "fixo" }, { id: 3, name: "Caio", status: "ativo", accountType: "fixo" }];
@@ -81,6 +82,35 @@ eq("horas previstas", exp.whole, 4);
   eq("valor perdido = horas × valor/hora", U.lostValueInPeriod([{ ...na, decision: "lost" }], [cl], per), 56);
   const pay = { 1: { entries: [{ date: "2026-11-27", clientId: 96, hours: 1, byManagement: true, unavailablePay: true }] } };
   eq("horas pagas pela gerência não geram revisões", U.reconcileVisits(pay, [cl], per, { staff: [{ id: 1, name: "Ana", status: "ativo", accountType: "fixo" }], assignments: asg, covers, absences: [] }, "2026-11-28").issues.length, 0);
+}
+
+// Histórico de correções (Revisões): registo + desfazer
+{
+  const e1 = { date: "2026-12-08", clientId: 5, hours: 2, manualBase: 2 };
+  const e2 = { date: "2026-12-08", clientId: 6, hours: 1 };
+  const prev = { 1: { entries: [e1, e2], paid: false }, 2: { entries: [] } };
+  const next = { 1: { entries: [{ ...e1, hours: 3, manualBase: 3 }, e2, { date: "2026-12-08", clientId: 7, hours: 1 }] }, 2: { entries: [] } };
+  const logged = CL.withCorrectionLog(prev, next, { label: "teste", at: "2026-12-17T17:00:00Z" });
+  const log = logged[1].correctionLog;
+  eq("log: 1 alterado + 1 novo", log.map((x) => x.kind).sort(), ["added", "changed"]);
+  eq("log: staff sem mudança não ganha registo", logged[2].correctionLog, undefined);
+  const noop = CL.withCorrectionLog(prev, prev, {});
+  eq("log: sem mudanças devolve o mesmo", noop === prev, true);
+  // jsonb baralha a ordem das chaves: o desfazer tem de continuar a achar o lançamento
+  const reordered = JSON.parse(JSON.stringify(logged), (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v));
+  const chg = reordered[1].correctionLog.find((x) => x.kind === "changed");
+  const un = CL.undoOne(reordered, 1, chg.id);
+  eq("desfazer repõe 2h", un.ok && un.data[1].entries.find((e) => e.clientId === 5).hours, 2);
+  eq("desfazer marca como desfeito", un.data[1].correctionLog.find((x) => x.id === chg.id).undone, true);
+  const again = CL.undoOne(un.data, 1, chg.id);
+  eq("desfazer duas vezes não faz nada", again.ok, false);
+  const all = CL.undoMany(logged, CL.listCorrections(logged).map((x) => ({ staffId: x.staffId, id: x.id })));
+  eq("desfazer tudo volta ao original", all.done === 2 && all.data[1].entries.length === 2 && all.data[1].entries.find((e) => e.clientId === 5).hours === 2, true);
+  const moved = { ...logged, 1: { ...logged[1], entries: logged[1].entries.map((e) => (e.clientId === 5 ? { ...e, hours: 4 } : e)) } };
+  eq("já alterado depois: não desfaz", CL.undoOne(moved, 1, chg.id).reason, "changed");
+  eq("pago: não desfaz", CL.undoOne({ ...logged, 1: { ...logged[1], paid: true } }, 1, chg.id).reason, "paid");
+  const rem = CL.withCorrectionLog({ 1: { entries: [e1] } }, { 1: { entries: [] } }, {});
+  eq("removido volta ao desfazer", CL.undoOne(rem, 1, rem[1].correctionLog[0].id).data[1].entries.length, 1);
 }
 console.log(ok, "ok", bad, "falhas");
 }

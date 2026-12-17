@@ -6,10 +6,12 @@ import { useIsMobile } from "../../hooks/useIsMobile.js";
 import { TODAY } from "../../models/data.js";
 import { DAY_ABBR_SUN0_BY_LANG } from "../../models/i18n.js";
 import {
-  acceptExtra, ackMissing, ackHelp, ackSplit, applySplit, bestClientMatch, markRepassed, outsideLeftover, applyHoursChanges, applySuggestion, assignPendingEntry, clientById, confirmHoursOk, fmtEuro, fmtHoursScreen, hoursImpact, isoDateStr,
+  acceptExtra, ackMissing, ackHelp, ackSplit, applySplit, bestClientMatch, markRepassed, outsideLeftover, applyHoursChanges, applySuggestion, assignPendingEntry, clientById, confirmHoursOk, fmtEuro, fmtHoursScreen, hoursImpact, isoDateStr, dateStrInPeriod,
   keepSeparate, reconcileVisits, resolveConflict, voidExtra, weekLabelPT,
 } from "../../models/utils.js";
 import { Button, Pill } from "../shared/ui/index.js";
+import { HIST_T } from "../../models/i18nHistory.js";
+import { listCorrections } from "../../models/correctionLog.js";
 
 // "Revisões de horas" (gerência): UMA lista, por cliente, do que não bate certo
 // entre as visitas que a agenda previa e as que a equipa registou (ver
@@ -23,7 +25,7 @@ const TAB_ORDER = ["hours", "split", "join", "extra", "missing", "leftover", "co
 
 function isoToDate(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); }
 
-export default function HoursReviewDialog({ open, onClose, onChange, horasData, clients, staff, period, ctx, lang, t, initialTab = null }) {
+export default function HoursReviewDialog({ open, onClose, onChange, onUndoCorrections, horasData, clients, staff, period, ctx, lang, t, initialTab = null }) {
   const isMobile = useIsMobile();
   const todayIso = isoDateStr(TODAY);
   const rec = useMemo(() => (open ? reconcileVisits(horasData, clients, period, ctx, todayIso) : null), [open, horasData, clients, period, ctx, todayIso]);
@@ -101,11 +103,14 @@ export default function HoursReviewDialog({ open, onClose, onChange, horasData, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, chosen, hoursSel, horasData, clients, ctx, period]);
 
+  const ht = HIST_T[lang] || HIST_T.pt;
+  const historyItems = open ? listCorrections(horasData).filter((x) => dateStrInPeriod(x.date, period)) : [];
+
   if (!open || !rec) return null;
 
   const counts = {};
   issues.forEach((i) => { counts[i.kind] = (counts[i.kind] || 0) + 1; });
-  const tabs = [...TAB_ORDER.filter((k) => counts[k] > 0), "clients"];
+  const tabs = [...TAB_ORDER.filter((k) => counts[k] > 0), "clients", "history"];
   const curTab = tab && tabs.includes(tab) ? tab : tabs[0];
   const tabIssues = issues.filter((i) => i.kind === curTab);
   const selectable = tabIssues.filter((i) => SUGGESTED.has(i.kind) && !(i.kind === "join" && i.paid));
@@ -439,8 +444,8 @@ export default function HoursReviewDialog({ open, onClose, onChange, horasData, 
           <div role="tablist" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 10, WebkitOverflowScrolling: "touch" }} data-testid="review-tabs">
             {tabs.map((k) => {
               const on = k === curTab;
-              const label = k === "clients" ? t.reviewTabClients : ({ hours: t.reviewKindHours, split: t.reviewKindSplit, help: t.reviewKindHelp, join: t.reviewKindJoin, extra: t.reviewKindExtra, missing: t.reviewKindMissing, leftover: t.reviewKindLeftover, conflict: t.reviewKindConflict, pending: t.reviewKindPending, repass: t.reviewKindRepass })[k];
-              const n = k === "clients" ? rec.clients.length : counts[k];
+              const label = k === "clients" ? t.reviewTabClients : k === "history" ? ht.tab : ({ hours: t.reviewKindHours, split: t.reviewKindSplit, help: t.reviewKindHelp, join: t.reviewKindJoin, extra: t.reviewKindExtra, missing: t.reviewKindMissing, leftover: t.reviewKindLeftover, conflict: t.reviewKindConflict, pending: t.reviewKindPending, repass: t.reviewKindRepass })[k];
+              const n = k === "clients" ? rec.clients.length : k === "history" ? historyItems.filter((x) => !x.undone).length : counts[k];
               return (
                 <button
                   key={k} type="button" role="tab" aria-selected={on} onClick={() => setTab(k)} data-testid={`review-tab-${k}`}
@@ -456,7 +461,7 @@ export default function HoursReviewDialog({ open, onClose, onChange, horasData, 
           </div>
         </div>
         <div style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: isMobile ? "4px 18px 14px" : "4px 24px 14px", borderTop: `1px solid ${COLORS.lineSoft}` }} data-testid="review-body">
-          {issues.length === 0 && (
+          {issues.length === 0 && curTab !== "history" && (
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, color: COLORS.okInk, background: COLORS.okTint, borderRadius: RADIUS.control, padding: "12px 14px", margin: "10px 0" }} data-testid="review-allgood">
               <Check size={16} /> {t.reviewAllGood}
             </div>
@@ -488,6 +493,52 @@ export default function HoursReviewDialog({ open, onClose, onChange, horasData, 
                 })}
               </div>
             </>
+          )}
+          {curTab === "history" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }} data-testid="review-history">
+              <div style={{ fontSize: 13, color: COLORS.ink2, lineHeight: 1.45 }}>{ht.intro}</div>
+              {historyItems.length === 0 && <div style={{ ...line, padding: "8px 0" }}>{ht.empty}</div>}
+              {(() => {
+                const batches = [];
+                historyItems.forEach((x) => {
+                  let b = batches.find((y) => y.id === x.batch);
+                  if (!b) { b = { id: x.batch, at: x.at, label: x.label, items: [] }; batches.push(b); }
+                  b.items.push(x);
+                });
+                const atText = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+                const what = (x) => {
+                  if (x.kind === "added") return ht.kindAdded(fmtHoursScreen(x.after.hours));
+                  if (x.kind === "removed") return ht.kindRemoved(fmtHoursScreen(x.before.hours));
+                  if (x.after.voided && !x.before.voided) return ht.kindVoided;
+                  if (x.before.hours === x.after.hours) return ht.kindEdited;
+                  return ht.kindChanged(fmtHoursScreen(x.before.hours), fmtHoursScreen(x.after.hours));
+                };
+                return batches.map((b) => {
+                  const open2 = b.items.filter((x) => !x.undone);
+                  return (
+                    <div key={b.id} style={card} data-testid="review-history-batch">
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: COLORS.ink }}>{atText(b.at)} · {ht.changesN(b.items.length)}</div>
+                        {open2.length > 1 && (
+                          <button type="button" onClick={() => onUndoCorrections && onUndoCorrections(open2.map((x) => ({ staffId: x.staffId, id: x.id })))}
+                            style={{ border: "none", background: "transparent", color: COLORS.vivo, fontSize: 12.5, fontWeight: 600, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>{ht.undoAll}</button>
+                        )}
+                      </div>
+                      {b.items.map((x) => (
+                        <div key={x.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "4px 0", opacity: x.undone ? 0.55 : 1 }}>
+                          <div style={{ ...line, color: COLORS.ink, minWidth: 0 }}>
+                            <b>{firstOf(x.staffId)}</b> · {clientName(x.clientId)} · {dm(x.date)} · {what(x)}
+                          </div>
+                          {x.undone
+                            ? <Pill variant="neutral">{ht.undone}</Pill>
+                            : <Button variant="secondary" onClick={() => onUndoCorrections && onUndoCorrections([{ staffId: x.staffId, id: x.id }])}>{ht.undo}</Button>}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                });
+              })()}
+            </div>
           )}
           {curTab === "clients" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }} data-testid="review-clients">
